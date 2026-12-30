@@ -41,8 +41,8 @@
       // Never leave controls hidden if the hero is skipped via a deep link.
       setTimeout(()=>actions.classList.remove('is-entering'),12000);
     }
-    const canvas=$('#reference-figure'), scrub=$('#figure-scrub'), control=$('#figure-controls');
-    if(canvas && scrub && control){
+    const canvas=$('#reference-figure');
+    if(canvas){
       // Exact source frames, decoded as ordinary images rather than network video seeks.
       const ctx=canvas.getContext('2d',{alpha:false});
       if(ctx){
@@ -52,6 +52,7 @@
         function draw(frame){
           const result=Math.round(clamp(frame,0,FRAMES-1));
           const sheet=sheets[Math.floor(result/PER_SHEET)];
+          loadSheet(result);
           if(result===lastDrawn||!sheet.complete||!sheet.naturalWidth)return;
           const tile=result%PER_SHEET;
           ctx.drawImage(sheet,(tile%4)*WIDTH,Math.floor(tile/4)*HEIGHT,WIDTH,HEIGHT,0,0,WIDTH,HEIGHT);
@@ -67,20 +68,29 @@
           if(current!==target)raf=requestAnimationFrame(tick);
         }
         function go(frame,instant=false){
-          target=clamp(frame,0,FRAMES-1);scrub.value=String(Math.round(target));
+          target=clamp(frame,0,FRAMES-1);
           if(instant||reduced){current=target;draw(current);return;}
           if(!raf)raf=requestAnimationFrame(tick);
         }
-        sheets.forEach((img,i)=>{
-          img.decoding='async';
-          img.onload=()=>{draw(current);if(current!==target&&!raf)raf=requestAnimationFrame(tick);};
-          img.src='figure-frames/sheet-'+String(i).padStart(2,'0')+'.jpg';
-        });
-        scrub.max=String(FRAMES-1);control.hidden=false;
-        scrub.addEventListener('input',()=>go(Number(scrub.value),true));
+        const loadSheet = frame => {
+          const i = Math.floor(frame / PER_SHEET), img = sheets[i];
+          if (!img || img.datasetRequested) return;
+          img.datasetRequested = true;
+          img.decoding = 'async';
+          img.onload = () => { draw(current); if (current !== target && !raf) raf = requestAnimationFrame(tick); };
+          img.src = 'figure-frames/sheet-' + String(i).padStart(2, '0') + '.jpg';
+        };
+        // Load the poster frame near the hero, then request other sheets only as needed.
+        const startFigure = () => loadSheet(current);
+        if ('IntersectionObserver' in window) {
+          const figureObserver = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) { startFigure(); figureObserver.disconnect(); }
+          }, { rootMargin: '300px' });
+          figureObserver.observe(hero);
+        } else startFigure();
         function fromPointer(e){
           const rect=hero.getBoundingClientRect();
-          if(e.clientY<rect.top||e.clientY>rect.bottom||e.target?.closest?.('#figure-controls'))return;
+          if(e.clientY<rect.top||e.clientY>rect.bottom)return;
           go((e.clientX-rect.left)/Math.max(1,rect.width)*(FRAMES-1));
         }
         // No pointer-capability query: hybrid devices and embedded browsers work too.
@@ -89,7 +99,7 @@
           fromPointer(e);
         },{passive:true});
         hero.addEventListener('pointerdown',e=>{
-          if(e.target?.closest?.('a,button,input,#figure-controls'))return;
+          if(e.target?.closest?.('a,button,input'))return;
           if(e.pointerType==='touch'){touchId=e.pointerId;fromPointer(e);}
         },{passive:true});
         const endTouch=e=>{if(e.pointerId===touchId)touchId=null;};
@@ -108,10 +118,10 @@
   const records = [
     {issuer:'Cisco Networking Academy',title:'Introduction to Data Science',when:'May 2025',group:0,mark:'DS',topic:'Data science foundations',bg:'#243c44',ink:'#f2e6cc'},
     {issuer:'AMD AI Academy',title:'ROCm Certified Associate',when:'Nov 2026',group:1,mark:'AMD',topic:'ROCm and AI computing',bg:'#dfad9e',ink:'#591d16'},
-    {issuer:'Oracle',title:'OCI AI Foundations Associate',when:'Nov 2026',group:1,mark:'OCI',topic:'Cloud and AI foundations',bg:'#723e3b',ink:'#f5eadb'},
+    {issuer:'Oracle',title:'OCI AI Foundations Associate',verification:'https://catalog-education.oracle.com/ords/certview/sharebadge?id=86040c6c1d209e2e396600bd5a4bca774cfe7de89266f0818837b6977ae540ef',when:'Nov 2026',group:1,mark:'OCI',topic:'Cloud and AI foundations',bg:'#723e3b',ink:'#f5eadb'},
     {issuer:'Infosys Springboard',title:'Python Foundation',when:'Nov 2026',group:1,mark:'PY',topic:'Python programming foundations',bg:'#b2c1cc',ink:'#1f3b5c'},
-    {issuer:'Google',title:'Google AI Essentials',when:'Dec 2026',group:2,mark:'AI',topic:'Applied AI fundamentals',bg:'#e5d7a7',ink:'#244345'},
-    {issuer:'Google',title:'Google Prompting Essentials',when:'Dec 2026',group:2,mark:'PE',topic:'Prompting essentials',bg:'#dbd8c7',ink:'#1f3fb0'}
+    {issuer:'Google',title:'Google AI Essentials',verification:'https://coursera.org/verify/specialization/LT2OYE4RGPZ2',when:'Dec 2026',group:2,mark:'AI',topic:'Applied AI fundamentals',bg:'#e5d7a7',ink:'#244345'},
+    {issuer:'Google',title:'Google Prompting Essentials',verification:'https://coursera.org/verify/specialization/1DI031NYRE8D',when:'Dec 2026',group:2,mark:'PE',topic:'Prompting essentials',bg:'#dbd8c7',ink:'#1f3fb0'}
   ];
   const stage=$('#cert-stage'), certSection=$('#credentials'), caption=$('#cert-current'), detail=$('#credential-detail');
   if(stage && caption && detail && certSection) {
@@ -136,8 +146,8 @@
     for(let v=0;v<total;v++) {
       const r=recordFor(v),b=make('button','','cert-record'); b.type='button';b.dataset.virtual=String(v);
       b.setAttribute('aria-label',r.title+', '+r.issuer+', '+r.when);b.tabIndex=-1;styleRecord(b,r);
-      const spine=make('span','','record-spine');spine.append(make('span',r.issuer,'spine-issuer'),make('strong',r.title,'spine-title'),make('span',r.when,'spine-date'));
-      const front=make('span','','record-cover');fillCover(front,r);b.append(spine,front);cards.push(b);stage.append(b);
+      const spine=make('span','','record-spine');spine.setAttribute('aria-hidden','true');spine.append(make('span',r.issuer,'spine-issuer'),make('strong',r.title,'spine-title'),make('span',r.when,'spine-date'));
+      const front=make('span','','record-cover');front.setAttribute('aria-hidden','true');fillCover(front,r);b.append(spine,front);cards.push(b);stage.append(b);
 
     }
     records.forEach((r,i)=>{const dot=make('button');dot.type='button';dot.setAttribute('aria-label','Select '+r.title);dot.addEventListener('click',()=>setNearest(i,records.length));dots.append(dot);dotButtons.push(dot);});
@@ -236,6 +246,7 @@
     function openDetail(i,card){
       if(detail.open||closeBusy)return;const r=records[i];restoreFocus=document.activeElement;if(Math.abs(current-target)>.06){current=target;setCaption(mod(Math.round(current),records.length));render();}const from=clipFrom(card);
       $('#cert-detail-issuer').textContent=r.issuer;$('#cert-detail-title').textContent=r.title;$('#cert-detail-date').textContent=r.when;$('#cert-detail-topic').textContent=r.topic;
+      const verification=$('#cert-verification'); verification.hidden=!r.verification; if(r.verification) verification.href=r.verification; else verification.removeAttribute('href');
       poster.replaceChildren(make('span','Portfolio credential','poster-label'),make('span',r.issuer,'poster-issuer'),make('strong',r.title,'poster-title'),make('div','','poster-art'),make('span',r.when+' · '+r.mark,'poster-date'));styleRecord(poster,r);
       detail.getAnimations?.().forEach(a=>a.cancel());detail.showModal();$('#cert-close').focus({preventScroll:true});
       if(reduced||!detail.animate){poster.style.setProperty('--ink-radius','1200px');return;}
@@ -400,3 +411,4 @@ void main(){float a=alpha;if(uDots>.5){vec2 d=gl_PointCoord*2.-1.;a*=exp(-dot(d,
   canvas.addEventListener('webglcontextrestored',()=>{useGL=setupGL();size();});
   window.addEventListener('resize',configure,{passive:true});configure();
 })();
+

@@ -102,9 +102,11 @@
     window.addEventListener('DOMContentLoaded', () => {
       observeAll();
       ensureMobileOpenSourceLink();
+      enhanceNavigationAndSkills();
       setTimeout(() => {
         observeAll();
         ensureMobileOpenSourceLink();
+        enhanceNavigationAndSkills();
       }, 600);
       setTimeout(() => {
         settleVisibleOrAbove();
@@ -136,6 +138,31 @@
     });
     li.appendChild(a);
     processItem.after(li);
+  }
+
+  function enhanceNavigationAndSkills() {
+    // The looping technology strip duplicates the actual skill cards.
+    const loop = document.querySelector('.bits-technology-loop');
+    if (loop) loop.setAttribute('aria-hidden', 'true');
+    const list = document.querySelector('.bits-mobile-nav .sm-panel-list');
+    if (!list || list.querySelector('[data-resume-link]')) return;
+    const template = list.querySelector('li');
+    const originalLink = template?.querySelector('a');
+    if (!template || !originalLink) return;
+    const li = document.createElement('li');
+    li.className = template.className;
+    const link = document.createElement('a');
+    link.className = originalLink.className;
+    link.href = 'resume.pdf';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.dataset.resumeLink = 'true';
+    const label = document.createElement('span');
+    label.className = 'sm-panel-itemLabel';
+    label.textContent = 'Résumé';
+    link.appendChild(label);
+    li.appendChild(link);
+    list.appendChild(li);
   }
 
   function handleAnchorJump() {
@@ -260,6 +287,21 @@
       enhanceArchiveBento();
       new MutationObserver(enhanceArchiveBento).observe(archiveGrid, { childList: true });
     }
+    // The visual archive is rendered separately from the fallback grid.
+    // Label private-source cards as contact links in both presentations.
+    const archiveSection = document.getElementById('archive');
+    const labelPrivateProject = () => {
+      archiveSection?.querySelectorAll('a[href="#contact"]').forEach(link => {
+        if (!link.querySelector('h3') || !link.textContent.includes('Employee Management Portal')) return;
+        link.removeAttribute('target');
+        const label = link.querySelector('.bits-card-link');
+        if (label && label.textContent !== 'Request project details') label.textContent = 'Request project details';
+      });
+    };
+    if (archiveSection) {
+      labelPrivateProject();
+      new MutationObserver(labelPrivateProject).observe(archiveSection, { childList: true, subtree: true });
+    }
 
     // Cursor-tracking spotlight on Technical Skills cards
     document.querySelectorAll('#about .constellation button').forEach((btn) => {
@@ -271,6 +313,21 @@
     });
 
     // SpaceEdu original planet layout + smooth physical glide switcher (#work)
+    // The expanding UrbanTwin preview needs its own document flow after the
+    // entire sticky showcase, not inside the planet scroll track.
+    const workTrack = document.getElementById('work');
+    if (workTrack) {
+      const movePreview = () => {
+        const preview = workTrack.querySelector(':scope > .bits-expand-host');
+        if (!preview) return false;
+        workTrack.insertAdjacentElement('afterend', preview);
+        return true;
+      };
+      if (!movePreview()) {
+        const observer = new MutationObserver(() => { if (movePreview()) observer.disconnect(); });
+        observer.observe(workTrack, { childList: true });
+      }
+    }
     const spaceRoot = document.getElementById('space-showcase');
     if (spaceRoot) {
       const ORDER = ['urban', 'stock', 'haqbol'];
@@ -280,7 +337,7 @@
           name: 'URBANTWIN AI',
           short: 'URBANTWIN',
           lede: 'A 3D Nagpur digital twin uniting OpenStreetMap geometry, SUMO traffic replay, and 5-minute congestion forecasting.',
-          kpis: [['2,789', 'footprints'], ['56', 'features'], ['83.86%', 'test acc']],
+          kpis: [['2,789', 'pilot buildings'], ['56', 'features'], ['83.06%', 'simulation accuracy · night fallback']],
           main: { text: 'LIVE DEMO', href: 'https://urbantwinai.samyakdhawale.me' },
           sub: { text: 'GITHUB', href: 'https://github.com/samyak1hub/UrbanTwinAI' },
           study: { text: 'CASE STUDY', href: 'https://samyak-portfolio.onrender.com/urbantwin.html' }
@@ -320,7 +377,7 @@
       const mainCta = document.getElementById('space-main-cta');
       const subCta = document.getElementById('space-sub-cta');
       const studyCta = document.getElementById('space-study-cta');
-      let activeIdx = 0;
+      let activeIdx = 0, copyTimer = 0, programmaticTarget = null, scrollTimer = 0;
 
       const setLink = (el, cfg) => {
         if (!el) return;
@@ -337,6 +394,7 @@
         nextIdx = (nextIdx + ORDER.length) % ORDER.length;
         if (nextIdx === activeIdx) return;
         activeIdx = nextIdx;
+        clearTimeout(copyTimer);
         const centerId = ORDER[activeIdx];
         const rightId = ORDER[(activeIdx + 1) % ORDER.length];
         const leftId = ORDER[(activeIdx + 2) % ORDER.length];
@@ -383,7 +441,7 @@
         if (copyInner) copyInner.classList.add('is-fading');
         if (labelL) labelL.classList.add('is-fading');
         if (labelR) labelR.classList.add('is-fading');
-        window.setTimeout(() => {
+        copyTimer = window.setTimeout(() => {
           applyCopy();
           if (copyInner) copyInner.classList.remove('is-fading');
           if (labelL) labelL.classList.remove('is-fading');
@@ -403,6 +461,9 @@
           if (span > 40) {
             const stops = [0.08, 0.5, 0.92];
             const top = workSection.getBoundingClientRect().top + window.scrollY + span * stops[idx];
+            programmaticTarget = top;
+            clearTimeout(scrollTimer);
+            scrollTimer = window.setTimeout(() => { programmaticTarget = null; }, 2000);
             window.scrollTo({ top, behavior: 'smooth' });
           }
         }
@@ -422,8 +483,10 @@
       });
       spaceRoot.tabIndex = -1;
       spaceRoot.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight') scrollToIdx(activeIdx + 1);
-        if (e.key === 'ArrowLeft') scrollToIdx(activeIdx - 1);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          scrollToIdx(activeIdx + (e.key === 'ArrowRight' ? 1 : -1));
+        }
       });
 
       // Steady pinned portal: only switches once #work is pinned at the top of the viewport
@@ -433,6 +496,13 @@
           rafPending = false;
           const span = workSection.offsetHeight - window.innerHeight;
           if (span <= 20) return;
+          if (programmaticTarget !== null) {
+            if (Math.abs(window.scrollY - programmaticTarget) < 3) {
+              programmaticTarget = null;
+              clearTimeout(scrollTimer);
+            }
+            return;
+          }
           const rect = workSection.getBoundingClientRect();
           // Stays firmly on Earth (0) until the portal reaches top: 0
           const p = Math.max(0, Math.min(1, -rect.top / span));
@@ -449,6 +519,10 @@
         window.addEventListener('resize', onScroll, { passive: true });
         syncFromScroll();
       }
+      // A new gesture always takes control back from programmatic scrolling.
+      const cancelProgrammaticScroll = () => { programmaticTarget = null; clearTimeout(scrollTimer); };
+      window.addEventListener('wheel', cancelProgrammaticScroll, { passive: true });
+      window.addEventListener('touchstart', cancelProgrammaticScroll, { passive: true });
       // Touch swipe support on mobile
       let touchStartX = null;
       spaceRoot.addEventListener('touchstart', (e) => {
@@ -458,8 +532,10 @@
         if (touchStartX === null || !e.changedTouches.length) return;
         const dx = e.changedTouches[0].clientX - touchStartX;
         touchStartX = null;
-        if (Math.abs(dx) > 48) go(activeIdx + (dx < 0 ? 1 : -1));
+        if (Math.abs(dx) > 48) scrollToIdx(activeIdx + (dx < 0 ? 1 : -1));
       }, { passive: true });
     }
   });
 })();
+
+
